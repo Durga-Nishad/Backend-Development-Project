@@ -1,0 +1,108 @@
+
+services:
+
+  # 1. PostgreSQL
+  postgres:
+    image: postgres:17
+    container_name: inventory-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: inventory_user
+      POSTGRES_PASSWORD: inventory_pass_123
+      POSTGRES_DB: transaction_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - inventory_pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory_user -d transaction_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Kafka
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: inventory-kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  # 3. Transaction Service
+  transaction-service:
+    build: ../backend/transaction-service
+    container_name: inventory-transaction-service
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://inventory_user:inventory_pass_123@postgres:5432/transaction_db
+      KAFKA_BROKER: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+
+
+  # 4. Inventory Service
+  inventory-service:
+    build: ../backend/inventory-service
+    container_name: inventory-inventory-service
+    restart: unless-stopped
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://inventory_user:inventory_pass_123@postgres:5432/inventory_db
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: inventory_user
+      DB_PASSWORD: inventory_pass_123
+      DB_NAME: inventory_db
+      KAFKA_BROKER: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+
+  # 5. API Gateway
+  api-gateway:
+    build: ../backend/api-gateway
+    container_name: inventory-api-gateway
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      TRANSACTION_SERVICE_URL: http://transaction-service:3001
+      INVENTORY_SERVICE_URL: http://inventory-service:3002
+    depends_on:
+      - transaction-service
+      - inventory-service
+
+  # 6. React Frontend
+  frontend:
+    build: ../frontend
+    container_name: inventory-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+
+volumes:
+  inventory_pgdata:
