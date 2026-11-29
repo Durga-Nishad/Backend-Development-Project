@@ -60,16 +60,45 @@ app.get("/api/inventory/db-health", async (req, res) => {
     }
 });
 
-// Get all inventory items
+
+// Get all inventory items with available stock
 app.get("/api/inventory", async (req, res) => {
     try {
-        const result = await pool.query(
-            "SELECT * FROM inventory_items ORDER BY id"
-        );
+        const result = await pool.query(`
+            SELECT
+                p.id AS product_id,
+                p.sku,
+                p.name,
+                p.description,
+                p.unit,
+                COALESCE(SUM(pb.remaining_quantity), 0) AS available_stock,
+                COALESCE(
+                    SUM(pb.remaining_quantity * pb.unit_cost),
+                    0
+                ) AS inventory_value
+            FROM products p
+            LEFT JOIN purchase_batches pb
+                ON p.id = pb.product_id
+            GROUP BY
+                p.id,
+                p.sku,
+                p.name,
+                p.description,
+                p.unit
+            ORDER BY p.id;
+        `);
 
-        res.json(result.rows);
+        res.json({
+            success: true,
+            count: result.rows.length,
+            inventory: result.rows
+        });
+
     } catch (error) {
+        console.error("Inventory fetch error:", error.message);
+
         res.status(500).json({
+            success: false,
             message: "Unable to fetch inventory",
             error: error.message
         });

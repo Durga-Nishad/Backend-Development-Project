@@ -46,9 +46,11 @@ services:
     build: ../backend/transaction-service
     container_name: inventory-transaction-service
     restart: unless-stopped
+    ports:
+    - "3001:3001"
     environment:
       PORT: 3001
-      DATABASE_URL: postgresql://inventory_user:inventory_pass_123@postgres:5432/transaction_db
+      DATABASE_URL: postgresql://inventory_user:inventory_pass_123@postgres:5432/inventory_db
       KAFKA_BROKER: kafka:9092
     depends_on:
       postgres:
@@ -63,6 +65,8 @@ services:
     build: ../backend/inventory-service
     container_name: inventory-inventory-service
     restart: unless-stopped
+    ports:
+    - "3002:3002"
     environment:
       PORT: 3002
       DATABASE_URL: postgresql://inventory_user:inventory_pass_123@postgres:5432/inventory_db
